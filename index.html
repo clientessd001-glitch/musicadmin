@@ -129,7 +129,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
 
     .topbar-left { display: flex; align-items: center; gap: 10px; }
@@ -193,7 +193,7 @@
       border-radius: 14px;
       padding: 12px 14px;
       font-size: 13px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -210,6 +210,73 @@
       font-size: 12px;
       cursor: pointer;
       white-space: nowrap;
+    }
+
+    /* ONLINE BAR */
+    .online-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: linear-gradient(90deg, rgba(0, 230, 118, 0.14), rgba(20, 20, 31, 0.95));
+      border: 1px solid rgba(0, 230, 118, 0.30);
+      border-radius: 14px;
+      padding: 10px 13px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .online-bar.active {
+      border-color: var(--green);
+      background: linear-gradient(90deg, rgba(0, 230, 118, 0.25), #1A2422);
+    }
+
+    .online-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .pulse-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 0 0 rgba(0, 230, 118, 0.7);
+      animation: pulse 2s infinite;
+      flex-shrink: 0;
+    }
+
+    .pulse-dot.idle {
+      background: #5B6075;
+      animation: none;
+      box-shadow: none;
+    }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(0, 230, 118, 0.7); }
+      70% { box-shadow: 0 0 0 8px rgba(0, 230, 118, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(0, 230, 118, 0); }
+    }
+
+    .auto-toggle {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .auto-toggle.on {
+      border-color: rgba(0, 229, 255, 0.45);
+      color: var(--cyan);
     }
 
     /* DASHBOARD STATS */
@@ -311,12 +378,31 @@
       padding: 13px;
     }
 
+    .user-card.is-online {
+      border-color: rgba(0, 230, 118, 0.38);
+    }
+
     .user-head {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
       gap: 8px;
       margin-bottom: 8px;
+    }
+
+    .user-name-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .online-mini-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(0, 230, 118, 0.8);
+      flex-shrink: 0;
     }
 
     .user-name { font-size: 16px; font-weight: 700; margin: 0; }
@@ -355,6 +441,13 @@
     .meta-pill.copyable {
       cursor: pointer;
       color: var(--cyan);
+      font-weight: 700;
+    }
+
+    .meta-pill.online-pill {
+      background: rgba(0, 230, 118, 0.16);
+      border-color: rgba(0, 230, 118, 0.42);
+      color: var(--green);
       font-weight: 700;
     }
 
@@ -567,6 +660,15 @@
       <button type="button" id="btnBannerConfig">Configurar</button>
     </div>
 
+    <!-- BARRA DE ONLINE EM TEMPO REAL -->
+    <div id="onlineBar" class="online-bar">
+      <div class="online-left">
+        <span id="onlinePulse" class="pulse-dot idle"></span>
+        <span id="onlineSummary">0 online agora</span>
+      </div>
+      <button type="button" id="btnAutoRefresh" class="auto-toggle on">Auto 30s: ON</button>
+    </div>
+
     <!-- RESUMO -->
     <section class="stats-grid">
       <div class="stat-card" data-filter="ativo">
@@ -681,7 +783,7 @@
 
       <div class="field">
         <label>URL do Firebase Realtime Database (sem barra no final)</label>
-        <input type="url" id="cfgFirebaseUrl" placeholder="https://seu-projeto-default-rtdb.firebaseio.com" />
+        <input type="url" id="cfgFirebaseUrl" placeholder="https://ssd-music-default-rtdb.firebaseio.com" />
       </div>
 
       <div class="field">
@@ -705,21 +807,28 @@
 
   <script>
     // =========================================================================
-    // CONFIGURAÇÃO PADRÃO (pode colar sua URL do Firebase aqui ou na engrenagem)
+    // CONFIGURAÇÃO PADRÃO
     // =========================================================================
     const DEFAULT_FIREBASE_URL = "https://ssd-music-default-rtdb.firebaseio.com";
     const DEFAULT_ADMIN_PIN = "1234";
     const DEFAULT_APK_LINK = "";
 
+    // Janela de presença: app envia sinal a cada 60s -> considera Online até 130s
+    const ONLINE_WINDOW_MS = 130000;
+    const AUTO_REFRESH_MS = 30000;
+
     const LS_URL = "ssd_music_admin_fb_url";
     const LS_PIN = "ssd_music_admin_pin";
     const LS_APK = "ssd_music_admin_apk";
+    const LS_AUTO = "ssd_music_admin_auto_refresh";
 
     let usersMap = {};
     let activeFilter = "todos";
     let enteredPin = "";
     let zapCurrentKey = null;
     let toastTimer = null;
+    let autoRefreshTimer = null;
+    let autoRefreshEnabled = localStorage.getItem(LS_AUTO) !== "off";
 
     function getFirebaseUrl() {
       return (localStorage.getItem(LS_URL) || DEFAULT_FIREBASE_URL).trim().replace(/\/+$/, "");
@@ -779,6 +888,29 @@
       return Math.round((target - now) / 86400000);
     }
 
+    function isUserOnline(lastSeen) {
+      const ts = Number(lastSeen || 0);
+      if (!ts) return false;
+      return (Date.now() - ts) <= ONLINE_WINDOW_MS;
+    }
+
+    function formatLastSeen(lastSeen) {
+      const ts = Number(lastSeen || 0);
+      if (!ts) return "Nunca acessou";
+      const diffMs = Date.now() - ts;
+      if (diffMs <= ONLINE_WINDOW_MS) return "Online agora";
+      const mins = Math.floor(diffMs / 60000);
+      if (mins < 60) return `Visto há ${mins} min`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) return `Visto há ${hours}h`;
+      const dt = new Date(ts);
+      const dd = String(dt.getDate()).padStart(2, "0");
+      const mm = String(dt.getMonth() + 1).padStart(2, "0");
+      const hh = String(dt.getHours()).padStart(2, "0");
+      const mi = String(dt.getMinutes()).padStart(2, "0");
+      return `Visto ${dd}/${mm} ${hh}:${mi}`;
+    }
+
     function getUserCategory(u) {
       const status = String(u.status || "ativo").toLowerCase();
       if (status !== "ativo") return "bloqueado";
@@ -795,6 +927,46 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
     }
+
+    function isAppUnlocked() {
+      return !document.getElementById("appScreen").classList.contains("hidden");
+    }
+
+    function hasOpenModal() {
+      return !document.getElementById("userModal").classList.contains("hidden") ||
+        !document.getElementById("zapModal").classList.contains("hidden") ||
+        !document.getElementById("settingsModal").classList.contains("hidden");
+    }
+
+    // ==================== AUTO-REFRESH ECONÔMICO ====================
+    function updateAutoButtonUI() {
+      const btn = document.getElementById("btnAutoRefresh");
+      btn.textContent = autoRefreshEnabled ? "Auto 30s: ON" : "Auto 30s: OFF";
+      btn.classList.toggle("on", autoRefreshEnabled);
+    }
+
+    function startAutoRefresh() {
+      stopAutoRefresh();
+      if (!autoRefreshEnabled) return;
+      autoRefreshTimer = setInterval(() => {
+        if (!document.hidden && isAppUnlocked() && !hasOpenModal() && isFirebaseConfigured()) {
+          loadUsers(true);
+        }
+      }, AUTO_REFRESH_MS);
+    }
+
+    function stopAutoRefresh() {
+      if (autoRefreshTimer) {
+        clearInterval(autoRefreshTimer);
+        autoRefreshTimer = null;
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && isAppUnlocked() && isFirebaseConfigured()) {
+        loadUsers(true);
+      }
+    });
 
     // ==================== PIN ====================
     function updatePinDots() {
@@ -816,7 +988,9 @@
           updatePinDots();
           document.getElementById("pinScreen").classList.add("hidden");
           document.getElementById("appScreen").classList.remove("hidden");
+          updateAutoButtonUI();
           loadUsers();
+          startAutoRefresh();
         } else {
           err.textContent = "PIN incorreto";
           setTimeout(() => { enteredPin = ""; updatePinDots(); }, 350);
@@ -843,7 +1017,7 @@
       label.textContent = text;
     }
 
-    async function loadUsers() {
+    async function loadUsers(silent = false) {
       const banner = document.getElementById("configBanner");
       if (!isFirebaseConfigured()) {
         banner.classList.remove("hidden");
@@ -853,23 +1027,24 @@
         return;
       }
       banner.classList.add("hidden");
-      setConnectionStatus(null, "Sincronizando...");
+      if (!silent) setConnectionStatus(null, "Sincronizando...");
 
       try {
         const res = await fetch(`${getFirebaseUrl()}/usuarios.json`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         usersMap = (data && typeof data === "object") ? data : {};
-        setConnectionStatus(true, "Firebase conectado");
+        const hora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+        setConnectionStatus(true, `Firebase conectado • ${hora}`);
         renderUsers();
       } catch (e) {
         setConnectionStatus(false, "Erro ao conectar no Firebase");
-        showToast("Falha ao carregar Firebase. Verifique URL e Regras.");
+        if (!silent) showToast("Falha ao carregar Firebase. Verifique URL e Regras.");
       }
     }
 
     async function saveUserToFirebase(key, payload) {
-      const res = await fetch(`${getFirebaseUrl()}/usuarios/${encodeURIComponent(key)}.json`, {
+      const res = await fetch(`${getFirebaseUrl()}/usuarios/${encodeURIComponent(key)}.json?print=silent`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -879,7 +1054,7 @@
     }
 
     async function patchUserInFirebase(key, partial) {
-      const res = await fetch(`${getFirebaseUrl()}/usuarios/${encodeURIComponent(key)}.json`, {
+      const res = await fetch(`${getFirebaseUrl()}/usuarios/${encodeURIComponent(key)}.json?print=silent`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(partial)
@@ -905,12 +1080,14 @@
         status: u.status || "ativo",
         vencimento: u.vencimento || "",
         deviceId: u.deviceId || "",
+        lastSeen: Number(u.lastSeen || 0),
+        online: isUserOnline(u.lastSeen),
         cat: getUserCategory(u)
       }));
 
-      // Contadores
-      let cAtivos = 0, cVencendo = 0, cVencidos = 0, cBloq = 0;
+      let cAtivos = 0, cVencendo = 0, cVencidos = 0, cBloq = 0, cOnline = 0;
       entries.forEach(item => {
+        if (item.online) cOnline++;
         if (item.cat === "ativo") cAtivos++;
         else if (item.cat === "vencendo") { cAtivos++; cVencendo++; }
         else if (item.cat === "vencido") cVencidos++;
@@ -922,7 +1099,13 @@
       document.getElementById("statVencidos").textContent = cVencidos;
       document.getElementById("statBloqueados").textContent = cBloq;
 
-      // Cards ativos
+      const onlineBar = document.getElementById("onlineBar");
+      const onlinePulse = document.getElementById("onlinePulse");
+      const onlineSummary = document.getElementById("onlineSummary");
+      onlineBar.classList.toggle("active", activeFilter === "online");
+      onlinePulse.classList.toggle("idle", cOnline === 0);
+      onlineSummary.textContent = cOnline === 1 ? "1 cliente online agora" : `${cOnline} clientes online agora`;
+
       document.querySelectorAll(".stat-card").forEach(card => {
         card.classList.toggle("active", card.dataset.filter === activeFilter);
       });
@@ -931,6 +1114,7 @@
       const q = document.getElementById("searchInput").value.trim().toLowerCase();
       const filtered = entries
         .filter(item => {
+          if (activeFilter === "online" && !item.online) return false;
           if (activeFilter === "ativo" && !(item.cat === "ativo" || item.cat === "vencendo")) return false;
           if (activeFilter === "vencendo" && item.cat !== "vencendo") return false;
           if (activeFilter === "vencido" && item.cat !== "vencido") return false;
@@ -938,7 +1122,11 @@
           if (q && !item.nome.toLowerCase().includes(q) && !item.key.toLowerCase().includes(q)) return false;
           return true;
         })
-        .sort((a, b) => (a.vencimento || "9999").localeCompare(b.vencimento || "9999"));
+        .sort((a, b) => {
+          if (a.online !== b.online) return a.online ? -1 : 1;
+          if (activeFilter === "online") return b.lastSeen - a.lastSeen;
+          return (a.vencimento || "9999").localeCompare(b.vencimento || "9999");
+        });
 
       document.getElementById("listCount").textContent =
         `${filtered.length} cliente${filtered.length === 1 ? "" : "s"}` +
@@ -946,7 +1134,9 @@
 
       const container = document.getElementById("userList");
       if (filtered.length === 0) {
-        container.innerHTML = `<div class="empty-state">Nenhum assinante encontrado.<br>Toque em <strong>+ Novo</strong> para cadastrar o primeiro acesso.</div>`;
+        container.innerHTML = activeFilter === "online"
+          ? `<div class="empty-state">Nenhum cliente online neste momento.</div>`
+          : `<div class="empty-state">Nenhum assinante encontrado.<br>Toque em <strong>+ Novo</strong> para cadastrar o primeiro acesso.</div>`;
         return;
       }
 
@@ -959,18 +1149,25 @@
 
         const devLabel = u.deviceId ? "🔒 Aparelho vinculado" : "🔓 Aguardando 1º acesso";
         const isBlocked = String(u.status).toLowerCase() !== "ativo";
+        const presenceHtml = u.online
+          ? `<span class="meta-pill online-pill">● Online agora</span>`
+          : `<span class="meta-pill">🕒 ${escapeHtml(formatLastSeen(u.lastSeen))}</span>`;
 
         return `
-          <article class="user-card" data-key="${escapeHtml(u.key)}">
+          <article class="user-card ${u.online ? "is-online" : ""}" data-key="${escapeHtml(u.key)}">
             <div class="user-head">
               <div>
-                <div class="user-name">${escapeHtml(u.nome)}</div>
+                <div class="user-name-row">
+                  ${u.online ? `<span class="online-mini-dot"></span>` : ""}
+                  <div class="user-name">${escapeHtml(u.nome)}</div>
+                </div>
                 <div class="user-phone">📱 ${escapeHtml(u.key)}</div>
               </div>
               <span class="badge ${badgeClass}">${badgeText}</span>
             </div>
 
             <div class="meta-row">
+              ${presenceHtml}
               <span class="meta-pill copyable" data-action="copy-pass" data-pass="${escapeHtml(u.senha)}">🔑 Senha: ${escapeHtml(u.senha)}</span>
               <span class="meta-pill">📅 ${formatDateBr(u.vencimento)}</span>
               <span class="meta-pill">${devLabel}</span>
@@ -1146,6 +1343,11 @@
       const existingDevice = (originalKey && usersMap[originalKey]?.deviceId)
         || (usersMap[key]?.deviceId)
         || "";
+      const existingLastSeen = Number(
+        (originalKey && usersMap[originalKey]?.lastSeen)
+        || (usersMap[key]?.lastSeen)
+        || 0
+      );
 
       const payload = {
         nome: nome || key,
@@ -1154,6 +1356,7 @@
         vencimento,
         deviceId: existingDevice
       };
+      if (existingLastSeen > 0) payload.lastSeen = existingLastSeen;
 
       try {
         await saveUserToFirebase(key, payload);
@@ -1215,6 +1418,25 @@
     });
 
     // ==================== FILTROS E TOPO ====================
+    document.getElementById("onlineBar").addEventListener("click", e => {
+      if (e.target.closest("#btnAutoRefresh")) return;
+      activeFilter = activeFilter === "online" ? "todos" : "online";
+      renderUsers();
+    });
+
+    document.getElementById("btnAutoRefresh").addEventListener("click", () => {
+      autoRefreshEnabled = !autoRefreshEnabled;
+      localStorage.setItem(LS_AUTO, autoRefreshEnabled ? "on" : "off");
+      updateAutoButtonUI();
+      if (autoRefreshEnabled) {
+        startAutoRefresh();
+        showToast("Atualização automática a cada 30s ativada");
+      } else {
+        stopAutoRefresh();
+        showToast("Atualização automática pausada");
+      }
+    });
+
     document.querySelectorAll(".stat-card").forEach(card => {
       card.addEventListener("click", () => {
         const f = card.dataset.filter;
@@ -1229,8 +1451,9 @@
     });
 
     document.getElementById("searchInput").addEventListener("input", renderUsers);
-    document.getElementById("btnRefresh").addEventListener("click", loadUsers);
+    document.getElementById("btnRefresh").addEventListener("click", () => loadUsers(false));
     document.getElementById("btnLock").addEventListener("click", () => {
+      stopAutoRefresh();
       document.getElementById("appScreen").classList.add("hidden");
       document.getElementById("pinScreen").classList.remove("hidden");
     });
